@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JS to TSV Excel Converter</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f7f6;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        h2 {
+            margin-top: 0;
+            color: #2c3e50;
+            text-align: center;
+        }
+        .container {
+            width: 100%;
+            max-width: 800px;
+            background: #fff;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .section {
+            margin-bottom: 20px;
+        }
+        textarea {
+            width: 100%;
+            height: 150px;
+            padding: 10px;
+            font-family: monospace;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            resize: vertical;
+            box-sizing: border-box;
+        }
+        button {
+            background-color: #27ae60;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            font-size: 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-weight: bold;
+            width: 100%;
+            margin-top: 10px;
+        }
+        button:hover {
+            background-color: #219150;
+        }
+        button.copy-btn {
+            background-color: #2980b9;
+        }
+        button.copy-btn:hover {
+            background-color: #1f6391;
+        }
+        input[type="file"] {
+            display: block;
+            margin-bottom: 10px;
+            font-size: 16px;
+        }
+        .status {
+            text-align: center;
+            font-weight: bold;
+            margin-top: 10px;
+            color: #d35400;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>1. Upload or Paste your JS File</h2>
+    
+    <div class="section">
+        <label><strong>Option A:</strong> Upload basic_questions.js</label>
+        <input type="file" id="fileInput" accept=".js,.txt">
+    </div>
+
+    <div class="section">
+        <label><strong>Option B:</strong> Paste your JS code here</label>
+        <textarea id="jsInput" placeholder="Paste the content of your basic_questions.js here..."></textarea>
+        <button onclick="convertToTSV()">Convert to TSV</button>
+    </div>
+
+    <div id="statusText" class="status"></div>
+
+    <h2>2. Get your Excel Data</h2>
+    <div class="section">
+        <textarea id="tsvOutput" placeholder="Your formatted Excel data will appear here..." readonly></textarea>
+        <button class="copy-btn" onclick="copyToClipboard()">Copy TSV for Excel</button>
+    </div>
+</div>
+
+<script>
+    // Handle File Upload
+    document.getElementById('fileInput').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            document.getElementById('jsInput').value = event.target.result;
+            document.getElementById('statusText').innerText = "File loaded! Click 'Convert to TSV'";
+        };
+        reader.readAsText(file);
+    });
+
+    // Convert JS to TSV
+    function convertToTSV() {
+        const rawJS = document.getElementById('jsInput').value;
+        
+        if (!rawJS.trim()) {
+            alert("Please upload a file or paste the code first!");
+            return;
+        }
+
+        try {
+            // Remove the "export" keyword so the browser can evaluate the object safely
+            let safeJS = rawJS.replace(/export\s+const\s+questionBank/g, 'var questionBank');
+            
+            // Execute the JS to load the object into memory
+            eval(safeJS);
+
+            // Check if the object loaded successfully
+            if (typeof questionBank === 'undefined') {
+                throw new Error("Could not find the 'questionBank' object. Make sure the code is correct.");
+            }
+
+            // Prepare TSV Headers
+            let tsvData = "S.N\tQuestion\tRight Option\tDistractor_1\tDistractor_2\tDistractor_3\tCode\n";
+            let sn = 1;
+
+            // Loop through the subjects (Physics, Chemistry, etc.)
+            for (const subject in questionBank) {
+                const questions = questionBank[subject];
+                
+                questions.forEach(q => {
+                    // Extract code (e.g., 'KP001' -> 'KP')
+                    const code = q.id.replace(/[0-9]/g, ''); 
+                    
+                    // Clean text to prevent line breaks from breaking Excel rows
+                    const clean = (text) => text.replace(/\n/g, " ").replace(/\t/g, " ").replace(/\r/g, "");
+                    const questionText = clean(q.questionText);
+                    
+                    let rightOption = "";
+                    let distractors = [];
+                    
+                    // Separate the correct answer from the distractors
+                    q.options.forEach(opt => {
+                        const optText = clean(opt.text);
+                        if (opt.id === q.correctOptionId) {
+                            rightOption = optText;
+                        } else {
+                            distractors.push(optText);
+                        }
+                    });
+
+                    // Ensure there are always exactly 3 distractor columns (leave blank if short)
+                    while (distractors.length < 3) distractors.push("");
+
+                    // Build the row string
+                    tsvData += `${sn}\t${questionText}\t${rightOption}\t${distractors[0]}\t${distractors[1]}\t${distractors[2]}\t${code}\n`;
+                    sn++;
+                });
+            }
+
+            // Output to the second textbox
+            document.getElementById('tsvOutput').value = tsvData;
+            document.getElementById('statusText').innerText = `Success! Processed ${sn - 1} questions.`;
+
+        } catch (error) {
+            console.error(error);
+            alert("Error processing the file. Make sure you pasted the full JS code. \nError details: " + error.message);
+            document.getElementById('statusText').innerText = "Failed to process data.";
+        }
+    }
+
+    // Copy to Clipboard
+    function copyToClipboard() {
+        const outputBox = document.getElementById('tsvOutput');
+        if (!outputBox.value.trim()) {
+            alert("Nothing to copy! Please convert the data first.");
+            return;
+        }
+        outputBox.select();
+        outputBox.setSelectionRange(0, 9999999); // For mobile devices
+        document.execCommand('copy');
+        document.getElementById('statusText').innerText = "Copied to clipboard! Go paste it into cell A1 of Excel.";
+    }
+</script>
+
+</body>
+</html>
